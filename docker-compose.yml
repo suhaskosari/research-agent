@@ -1,0 +1,81 @@
+# docker-compose.yml
+# Spins up the full stack locally with a single `docker compose up`.
+#
+# Services:
+#   api       — FastAPI backend (port 8000)
+#   ui        — Streamlit frontend (port 8501)
+#   chromadb  — standalone Chroma vector store server (port 8200)  [optional]
+#   postgres  — PostgreSQL for production-grade checkpointing       [optional]
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # FastAPI backend
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      target: runtime
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      # Mount source for hot-reload during development
+      - ./agent:/app/agent
+      - ./api:/app/api
+      - ./chroma_db:/app/chroma_db   # persist vector store across restarts
+    depends_on:
+      - chromadb
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Streamlit UI
+  # ---------------------------------------------------------------------------
+  ui:
+    build:
+      context: .
+      target: runtime
+    command: streamlit run ui/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    environment:
+      API_BASE_URL: http://api:8000   # internal Docker network address
+    volumes:
+      - ./ui:/app/ui
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Chroma vector store (optional — remove if using local file-based Chroma)
+  # ---------------------------------------------------------------------------
+  chromadb:
+    image: chromadb/chroma:0.5.20
+    ports:
+      - "8200:8200"
+    volumes:
+      - chroma_data:/chroma/chroma
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL (optional — swap SqliteSaver for AsyncPostgresSaver in memory.py)
+  # ---------------------------------------------------------------------------
+  # postgres:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_USER: research
+  #     POSTGRES_PASSWORD: research
+  #     POSTGRES_DB: research_agent
+  #   ports:
+  #     - "5432:5432"
+  #   volumes:
+  #     - pg_data:/var/lib/postgresql/data
+  #   restart: unless-stopped
+
+volumes:
+  chroma_data:
+  # pg_data:
